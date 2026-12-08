@@ -507,26 +507,59 @@ class BinaryPairwiseMeasures(object):
             skeleton_pred = compute_skeleton(self.pred, axes=self.axis)
         return skeleton_ref, skeleton_pred
 
+    def _apply_per_item(self, func):
+        """
+        Applies ``func(ref_item, pred_item)`` to every item of the batch, where an
+        item is the sub-array over the axes in ``self.axis``. Axes not in
+        ``self.axis`` (e.g. batch and channel) are never mixed by the morphological
+        operations and distance transforms computed inside ``func``.
+
+        :param func: function returning a tuple of arrays with the shape of an item
+        :return: tuple of arrays with the shape of ``self.ref``
+        """
+        spatial = tuple(a % self.ref.ndim for a in self.axis)
+        batch = [a for a in range(self.ref.ndim) if a not in spatial]
+        front = list(range(len(batch)))
+        ref = np.moveaxis(self.ref, batch, front)
+        pred = np.moveaxis(self.pred, batch, front)
+        outputs = None
+        for idx in np.ndindex(*ref.shape[: len(batch)]):
+            results = func(ref[idx], pred[idx])
+            if outputs is None:
+                outputs = [np.zeros(ref.shape, dtype=np.asarray(r).dtype) for r in results]
+            for output, result in zip(outputs, results):
+                output[idx] = result
+        return tuple(np.moveaxis(output, front, batch) for output in outputs)
+
     @CacheFunctionOutput
     def border_distance(self):
         """
         This functions determines the map of distance from the borders of the
-        prediction and the reference and the border maps themselves
+        prediction and the reference and the border maps themselves. Borders and
+        distances are computed separately for each item along the axes not in
+        ``self.axis``.
 
         :return: distance_border_ref, distance_border_pred, border_ref,
         border_pred
         """
-        border_ref = MorphologyOps(self.ref, self.connectivity).border_map()
-        border_pred = MorphologyOps(self.pred, self.connectivity).border_map()
-        distance_ref = ndimage.distance_transform_edt(
-            1 - border_ref, sampling=self.pixdim
-        )
-        distance_pred = ndimage.distance_transform_edt(
-            1 - border_pred, sampling=self.pixdim
-        )
-        distance_border_pred = border_ref * distance_pred
-        distance_border_ref = border_pred * distance_ref
-        return distance_border_ref, distance_border_pred, border_ref, border_pred
+
+        def item_border_distance(ref, pred):
+            border_ref = MorphologyOps(ref, self.connectivity).border_map()
+            border_pred = MorphologyOps(pred, self.connectivity).border_map()
+            distance_ref = ndimage.distance_transform_edt(
+                1 - border_ref, sampling=self.pixdim
+            )
+            distance_pred = ndimage.distance_transform_edt(
+                1 - border_pred, sampling=self.pixdim
+            )
+            return (
+                border_pred * distance_ref,
+                border_ref * distance_pred,
+                border_ref,
+                border_pred,
+            )
+
+        return self._apply_per_item(item_border_distance)
 
     def youden_index(self):
         """
@@ -1040,29 +1073,31 @@ class BinaryPairwiseMeasures(object):
             distance = self.dict_args["boundary_dist"]
         else:
             distance = 1
-        border_ref = MorphologyOps(self.ref, self.connectivity).border_map()
-        distance_border_ref = ndimage.distance_transform_edt(1 - border_ref)
+        def item_limited_borders(ref, pred):
+            border_ref = MorphologyOps(ref, self.connectivity).border_map()
+            distance_border_ref = ndimage.distance_transform_edt(1 - border_ref)
+            border_pred = MorphologyOps(pred, self.connectivity).border_map()
+            distance_border_pred = ndimage.distance_transform_edt(1 - border_pred)
+            lim_dbp = np.where(
+                np.logical_and(distance_border_pred < distance, pred > 0),
+                np.ones_like(border_pred),
+                np.zeros_like(border_pred),
+            )
+            lim_dbr = np.where(
+                np.logical_and(distance_border_ref < distance, ref > 0),
+                np.ones_like(border_ref),
+                np.zeros_like(border_ref),
+            )
+            return lim_dbp, lim_dbr
 
-        border_pred = MorphologyOps(self.pred, self.connectivity).border_map()
-        distance_border_pred = ndimage.distance_transform_edt(1 - border_pred)
-
-        lim_dbp = np.where(
-            np.logical_and(distance_border_pred < distance, self.pred>0),
-            np.ones_like(border_pred),
-            np.zeros_like(border_pred),
-        )
-        lim_dbr = np.where(
-            np.logical_and(distance_border_ref < distance, self.ref>0),
-            np.ones_like(border_ref),
-            np.zeros_like(border_ref),
-        )
+        lim_dbp, lim_dbr = self._apply_per_item(item_limited_borders)
 
         intersect = np.sum(lim_dbp * lim_dbr, axis=self.axis)
         union = np.sum(
             np.where(
                 lim_dbp + lim_dbr > 0,
-                np.ones_like(border_ref),
-                np.zeros_like(border_pred),
+                np.ones_like(lim_dbr),
+                np.zeros_like(lim_dbp),
             ), axis=self.axis
         )
         # print(intersect, union)

@@ -613,3 +613,31 @@ def test_com_dist():
     assert_allclose(value_pred, expected_com)
     assert_allclose(value_ref, expected_com)
     assert_allclose(value_dist, expected_dist, atol=0.01)
+
+
+def test_border_metrics_batched_equal_per_item():
+    """Metrics based on borders and distances must give, for each item of a batch, the
+    same value as the unbatched computation (batch and channel axes must not be mixed)."""
+
+    def ellipsoid(centre, radii):
+        grid = np.indices((24, 24, 24)).astype(float)
+        centre = np.array(centre, dtype=float)[:, None, None, None]
+        radii = np.array(radii, dtype=float)[:, None, None, None]
+        return ((((grid - centre) / radii) ** 2).sum(axis=0) <= 1).astype(int)
+
+    ref = ellipsoid((12, 12, 12), (7, 6, 5))
+    pred = ellipsoid((13, 12, 11), (6, 6, 5))
+    items = [(pred, ref), (ref, ref)]
+    batch_pred = np.stack([p for p, _ in items])[:, None]
+    batch_ref = np.stack([r for _, r in items])[:, None]
+    for name in [
+        "Boundary IoU",
+        "Normalised Surface Distance",
+        "Average Symmetric Surface Distance",
+        "Mean Average Surfance Distance",
+        "Hausdorff Distance",
+        "xTh Percentile Hausdorff Distance",
+    ]:
+        batched = np.ravel(PM(batch_pred, batch_ref, axis=(2, 3, 4)).metrics[name]())
+        for i, (p, r) in enumerate(items):
+            assert_allclose(batched[i], PM(p, r).metrics[name](), atol=1e-6, err_msg=name)
