@@ -1171,11 +1171,11 @@ class BinaryPairwiseMeasures(object):
             perc = self.dict_args["hd_perc"]
         else:
             perc = 95
-        ref_border_dist, pred_border_dist, _, _ = \
+        ref_border_dist, pred_border_dist, ref_border, pred_border = \
             self.border_distance()
-        msk = self.ref + self.pred > 0
-        ref_border_dist[~msk] = np.nan
-        pred_border_dist[~msk] = np.nan
+        # directed percentiles over the border voxels the distances were measured from
+        ref_border_dist = np.where(pred_border > 0, ref_border_dist, np.nan)
+        pred_border_dist = np.where(ref_border > 0, pred_border_dist, np.nan)
         hdp = np.maximum(
             np.nanpercentile(ref_border_dist, q=perc, axis=self.axis),
             np.nanpercentile(pred_border_dist, q=perc, axis=self.axis),

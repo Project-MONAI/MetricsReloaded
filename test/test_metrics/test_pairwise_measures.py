@@ -503,7 +503,7 @@ def test_hd():
     hausdorff_distance_perc = bpm.measured_hausdorff_distance_perc()
 
     expected_hausdorff_distance = 11.31
-    expected_hausdorff_distance_perc = 6.22
+    expected_hausdorff_distance_perc = 6.79
     assert_allclose(hausdorff_distance, expected_hausdorff_distance, atol=0.01)
     assert_allclose(
         hausdorff_distance_perc, expected_hausdorff_distance_perc, atol=0.01
@@ -613,3 +613,41 @@ def test_com_dist():
     assert_allclose(value_pred, expected_com)
     assert_allclose(value_ref, expected_com)
     assert_allclose(value_dist, expected_dist, atol=0.01)
+
+
+def test_hd_perc_uses_border_distances_only():
+    """The percentile is taken over border distances only, so it must not depend on
+    interior voxels (whose distance entries are zero) or on object size."""
+    ref = np.zeros([24, 24, 24])
+    ref[12, 12, 12] = 1
+    pred = np.zeros([24, 24, 24])
+    pred[12, 12, 15] = 1
+    bpm = PM(pred, ref, dict_args={"hd_perc": 95})
+    assert_allclose(bpm.measured_hausdorff_distance_perc(), 3.0)
+
+    def shifted_balls(radius):
+        grid = np.indices((5 * radius,) * 3).astype(float)
+        centre = np.array([2.5 * radius] * 3)[:, None, None, None]
+        shift = np.array([1, 0, 0])[:, None, None, None]
+        ref_ball = (((grid - centre) ** 2).sum(axis=0) <= radius**2).astype(int)
+        pred_ball = (((grid - centre - shift) ** 2).sum(axis=0) <= radius**2).astype(int)
+        return pred_ball, ref_ball
+
+    small, large = [
+        PM(*shifted_balls(r), dict_args={"hd_perc": 95}).measured_hausdorff_distance_perc() for r in (4, 8)
+    ]
+    assert_allclose(small, large, atol=0.5)
+
+
+def test_hd_perc_does_not_change_other_distances():
+    """Computing the percentile must not alter the cached border distances, so the
+    Hausdorff distance computed afterwards on the same object is unchanged."""
+    ref = np.zeros([14, 14])
+    ref[1, 1] = 1
+    ref[9:12, 9:12] = 1
+    pred = np.zeros([14, 14])
+    pred[9:12, 9:12] = 1
+    bpm = PM(pred, ref, dict_args={"hd_perc": 95})
+    expected = bpm.measured_hausdorff_distance()
+    bpm.measured_hausdorff_distance_perc()
+    assert_allclose(bpm.measured_hausdorff_distance(), expected)
