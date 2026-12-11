@@ -44,6 +44,16 @@ __all__ = [
 ]
 
 
+def _calibration_bins(probabilities, nbins):
+    """Yield nonempty bins, including zero in the first right-closed bin."""
+    edges = np.linspace(0, 1, nbins + 1)
+    for lo, up in zip(edges[:-1], edges[1:]):
+        above = probabilities >= lo if lo == 0 else probabilities > lo
+        selected = above & (probabilities <= up)
+        if np.any(selected):
+            yield selected
+
+
 class CalibrationMeasures(object):
     """
     Class allowing the derivation of calibration measures given probability input:
@@ -107,46 +117,22 @@ class CalibrationMeasures(object):
         :return: cwece
         """
 
+        if self.pred.shape[0] == 0:
+            return np.nan
+
         if "bins_ece" in self.dict_args:
             nbins = self.dict_args["bins_ece"]
         else:
             nbins = 10
-        print('number bins is ',nbins)
-        step = 1.0 / nbins
-        range_values = np.arange(0, 1.00001, step)
-        list_values = []
-        numb_samples = self.pred.shape[0]
-        #class_pred = np.argmax(self.pred, 1)
-        n_classes = self.pred.shape[1]
-        for k in range(n_classes):
-            list_values_k = []
-            for (lo, up) in zip(range_values[:-1], range_values[1:]):
-                pred_k = self.pred[:, k]
-                ref_tmp = np.where(
-                    np.logical_and(pred_k > lo, pred_k <= up),
-                    self.ref,
-                    np.ones_like(self.ref) * -1,
-                )
-                ref_sel = ref_tmp[ref_tmp > -1]
-                ref_selk = np.where(
-                    ref_sel == k, np.ones_like(ref_sel), np.zeros_like(ref_sel)
-                )
-                nsamples = np.size(ref_sel)
-                prop = np.sum(ref_selk) / nsamples
-                pred_tmp = np.where(
-                    np.logical_and(pred_k > lo, pred_k <= up),
-                    pred_k,
-                    np.ones_like(pred_k) * -1,
-                )
-                pred_sel = pred_tmp[pred_tmp > -1]
-                if nsamples == 0:
-                    list_values_k.append(0)
-                else:
-                    list_values_k.append(nsamples * np.abs(prop - np.mean(pred_sel)))
-
-            list_values.append(np.sum(np.asarray(list_values_k)) / numb_samples)
-        cwece = np.sum(np.asarray(list_values)) / n_classes
-        return cwece
+        class_errors = []
+        for k in range(self.n_classes):
+            pred_k = self.pred[:, k]
+            error = 0.0
+            for selected in _calibration_bins(pred_k, nbins):
+                prop = np.mean(self.ref[selected] == k)
+                error += np.count_nonzero(selected) * np.abs(prop - np.mean(pred_k[selected]))
+            class_errors.append(error / self.pred.shape[0])
+        return np.mean(class_errors)
 
     def expectation_calibration_error(self):
         """
@@ -169,34 +155,15 @@ class CalibrationMeasures(object):
         else:
             warnings.warn("Bins ECE not specified in optional arguments dictionary - default set to 10")
             nbins = 10
-        step = 1.0 / nbins
-        range_values = np.arange(0, 1.00001, step)
-        list_values = []
+        pred_prob = self.pred[:, 1]
+        error = 0.0
         numb_samples = 0
-        pred_prob = self.pred[:,1]
-        for (lo, up) in zip(range_values[:-1], range_values[1:]):
-            ref_tmp = np.where(
-                np.logical_and(pred_prob > lo, pred_prob <= up),
-                self.ref,
-                np.ones_like(self.ref) * -1,
-            )
-            ref_sel = ref_tmp[ref_tmp > -1]
-            nsamples = np.size(ref_sel)
-            prop = np.sum(ref_sel) / nsamples
-            pred_tmp = np.where(
-                np.logical_and(pred_prob > lo, pred_prob <= up),
-                pred_prob,
-                np.ones_like(pred_prob) * -1,
-            )
-            pred_sel = pred_tmp[pred_tmp > -1]
-            if nsamples == 0:
-                list_values.append(0)
-            else:
-                list_values.append(nsamples * np.abs(prop - np.mean(pred_sel)))
+        for selected in _calibration_bins(pred_prob, nbins):
+            nsamples = np.count_nonzero(selected)
+            prop = np.mean(self.ref[selected])
+            error += nsamples * np.abs(prop - np.mean(pred_prob[selected]))
             numb_samples += nsamples
-        ece = np.sum(np.asarray(list_values)) / numb_samples
-        return ece
-    
+        return error / numb_samples if numb_samples else np.nan
 
     def maximum_calibration_error(self):
         """
@@ -216,32 +183,12 @@ class CalibrationMeasures(object):
         else:
             warnings.warn("Bins MCE not specified in optional arguments dictionary - default set to 10")
             nbins = 10
-        step = 1.0 / nbins
-        range_values = np.arange(0, 1.00001, step)
-        list_values = []
-        pred_prob = self.pred[:,1]
-        for (lo, up) in zip(range_values[:-1], range_values[1:]):
-            ref_tmp = np.where(
-                np.logical_and(pred_prob > lo, pred_prob <= up),
-                self.ref,
-                np.ones_like(self.ref) * -1,
-            )
-            ref_sel = ref_tmp[ref_tmp > -1]
-            nsamples = np.size(ref_sel)
-            prop = np.sum(ref_sel) / nsamples
-            pred_tmp = np.where(
-                np.logical_and(pred_prob > lo, pred_prob <= up),
-                pred_prob,
-                np.ones_like(pred_prob) * -1,
-            )
-            pred_sel = pred_tmp[pred_tmp > -1]
-            if nsamples == 0:
-                list_values.append(0)
-            else:
-                list_values.append(np.abs(prop - np.mean(pred_sel)))
-        mce = np.max(np.asarray(list_values))
-        return mce
-
+        pred_prob = self.pred[:, 1]
+        errors = []
+        for selected in _calibration_bins(pred_prob, nbins):
+            prop = np.mean(self.ref[selected])
+            errors.append(np.abs(prop - np.mean(pred_prob[selected])))
+        return max(errors, default=0.0)
 
     def brier_score(self):
         """
