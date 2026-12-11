@@ -17,6 +17,32 @@ pred_224 = [[1-0.22, 0.22 ],
     #f40_pred = [0.22, 0.48, 0.49, 0.96, 0.55, 0.64, 0.78, 0.82, 0.34, 0.87]
 ref_224 = [0, 1, 0, 0, 1, 1, 1, 1, 1, 0]
 
+def test_calibration_includes_zero_probability():
+    # Both targets are positive. Only the second prediction is correct.
+    cm = CalibrationMeasures([[1.0, 0.0], [0.0, 1.0]], [1, 1],
+                             dict_args={"bins_ece": 2, "bins_mce": 2})
+    assert_allclose(cm.expectation_calibration_error(), 0.5)
+    assert_allclose(cm.maximum_calibration_error(), 1.0)
+    assert_allclose(cm.class_wise_expectation_calibration_error(), 0.5)
+
+
+def test_calibration_internal_boundary_belongs_to_lower_bin():
+    # Both 0 and 0.5 belong to [0, 0.5]. Their mean prediction is 0.25.
+    cm = CalibrationMeasures([[1.0, 0.0], [0.5, 0.5]], [1, 0],
+                             dict_args={"bins_ece": 2, "bins_mce": 2})
+    assert_allclose(cm.expectation_calibration_error(), 0.25)
+    assert_allclose(cm.maximum_calibration_error(), 0.25)
+
+
+def test_calibration_unsigned_labels_and_empty_bins():
+    cm = CalibrationMeasures([[1.0, 0.0]], np.array([1], dtype=np.uint8),
+                             dict_args={"bins_ece": 10, "bins_mce": 10})
+    with np.errstate(invalid="raise", divide="raise"):
+        assert_allclose(cm.expectation_calibration_error(), 1.0)
+        assert_allclose(cm.maximum_calibration_error(), 1.0)
+        assert_allclose(cm.class_wise_expectation_calibration_error(), 1.0)
+
+
 def test_expected_calibration_error():
     """
     Using as reference SN 2.24 p67
