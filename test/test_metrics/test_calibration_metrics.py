@@ -43,6 +43,14 @@ def test_calibration_unsigned_labels_and_empty_bins():
         assert_allclose(cm.class_wise_expectation_calibration_error(), 1.0)
 
 
+def test_class_wise_ece_returns_nan_for_empty_input():
+    cm = CalibrationMeasures(
+        np.empty((0, 2)), np.empty(0, dtype=int), measures=["cwece"]
+    )
+    with np.errstate(invalid="raise", divide="raise"):
+        assert np.isnan(cm.to_dict_meas()["cwece"])
+
+
 def test_expected_calibration_error():
     """
     Using as reference SN 2.24 p67

@@ -117,6 +117,9 @@ class CalibrationMeasures(object):
         :return: cwece
         """
 
+        if self.pred.shape[0] == 0:
+            return np.nan
+
         if "bins_ece" in self.dict_args:
             nbins = self.dict_args["bins_ece"]
         else:
