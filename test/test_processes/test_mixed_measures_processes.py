@@ -3,6 +3,7 @@ from MetricsReloaded.processes.mixed_measures_processes import (
     MultiLabelLocSegPairwiseMeasure as MLIS, MultiLabelPairwiseMeasures as MLPM,
     MultiLabelLocMeasures as MLLM
 )
+from MetricsReloaded.metrics.prob_pairwise_measures import ProbabilityPairwiseMeasures as PPM
 import numpy as np
 from numpy.testing import assert_allclose
 
@@ -272,3 +273,27 @@ def test_semanticsegmentation_twolabels():
 
 
 
+
+
+def test_detection_multi_threshold_uses_all_cases():
+    """The pooled AP must use the reference of every case, in any case order."""
+    box = np.array([0, 0, 4, 4])
+    far_box = np.array([20, 20, 24, 24])
+    # Case 1: a false positive (0.9) and a true positive (0.8). Case 2: a true positive (0.7).
+    pred_loc = [[far_box, box], [box]]
+    pred_prob = [np.array([[0.1, 0.9], [0.2, 0.8]]), np.array([[0.3, 0.7]])]
+    expected = PPM(np.array([0.9, 0.8, 0.7]), np.array([0, 1, 1])).average_precision()
+    for order in ([0, 1], [1, 0]):
+        process = MLLM(
+            pred_class=[[1] * len(pred_loc[i]) for i in order],
+            ref_class=[[1], [1]],
+            pred_loc=[pred_loc[i] for i in order],
+            ref_loc=[[box], [box]],
+            pred_prob=[pred_prob[i] for i in order],
+            list_values=[1],
+            measures_mt=["ap"],
+            per_case=False,
+            localization="box_iou",
+        )
+        _, result = process.per_label_dict()
+        assert_allclose(result["ap"], [expected])

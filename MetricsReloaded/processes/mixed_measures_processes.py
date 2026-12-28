@@ -665,7 +665,7 @@ class MultiLabelLocMeasures(object):
                 if len(self.measures_mt) > 0 and self.flag_valid_proba:
                     PPM = ProbabilityPairwiseMeasures(
                         overall_prob,
-                        ref_tmp_fin,
+                        overall_ref,
                         measures=self.measures_mt,
                         dict_args=self.dict_args,
                     )
