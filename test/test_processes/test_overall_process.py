@@ -168,6 +168,30 @@ def test_od():
     print(pe.resdet)
     assert pe.resdet.shape[0] == 2
 
+def test_missing_detection_label_with_scores():
+    _check_missing_detection_label(np.array([[0.2, 0.8, 0.0], [0.1, 0.9, 0.0]]))
+
+
+def test_missing_detection_label_without_scores():
+    _check_missing_detection_label(None)
+
+
+def _check_missing_detection_label(scores):
+    boxes = np.array([[0, 0, 10, 10], [15, 0, 25, 10]])
+    data = dict(
+        pred_loc=[boxes], ref_loc=[boxes], pred_prob=[scores],
+        pred_class=[[1, 1]], ref_class=[[0, 1]], list_values=[0, 1, 2],
+    )
+    # Label 0 has no predictions and label 2 is absent on both sides.
+    result = PE(
+        data, "ObD", measures_pcc=["numb_tp", "numb_fp", "numb_fn"],
+        localization="box_iou", assignment="greedy_matching", pixdim=(1, 1),
+    ).resdet.set_index("label")
+    counts = ["numb_tp", "numb_fp", "numb_fn"]
+    assert_array_equal(result.loc[0, counts], [0, 0, 1])
+    assert_array_equal(result.loc[1, counts], [1, 1, 0])
+
+
 def test_od_emptyref():
     pe = PE(data_od_empty_ref, 'ObD', measures_pcc=['sensitivity','fbeta'],localization='box_iou',thresh_ass=0.1)
     print(pe.resdet)
