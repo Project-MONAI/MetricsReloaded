@@ -581,7 +581,6 @@ class MultiLabelLocMeasures(object):
                 ind_ref = np.where(ref_arr == lab)
                 pred_loc_tmp = [self.pred_loc[case][f] for f in ind_pred[0]]
                 ref_loc_tmp = [self.ref_loc[case][f] for f in ind_ref[0]]
-                print(self.pred_prob[case].shape)
                 if self.flag_valid_proba:
                     pred_prob_tmp = [self.pred_prob[case][f,lab] for f in ind_pred[0]]
                 else:
